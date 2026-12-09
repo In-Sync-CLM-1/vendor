@@ -47,6 +47,24 @@ export function IssuePODialog({ open, onOpenChange, target, onIssued }: IssuePOD
   const [poDate, setPoDate] = useState(new Date().toISOString().slice(0, 10));
   const [additionalTerms, setAdditionalTerms] = useState("");
   const [saving, setSaving] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+
+  const handleCancelPi = async () => {
+    if (!cancelReason.trim()) return toast.error("Enter the reason for cancelling");
+    setSaving(true);
+    try {
+      const { error } = await supabase.rpc("cancel_approved_pi", { p_id: target.id, p_comment: cancelReason.trim() });
+      if (error) throw error;
+      toast.success("PI cancelled and sent back to the vendor");
+      onOpenChange(false);
+      onIssued();
+    } catch (err: any) {
+      toast.error(err.message || "Could not cancel the PI");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const { data: gstInfo } = useQuery({
     queryKey: ["po-gst-info", target.vendor_id],
@@ -205,9 +223,25 @@ export function IssuePODialog({ open, onOpenChange, target, onIssued }: IssuePOD
           </div>
         </div>
 
-        <DialogFooter>
+        {cancelOpen && (
+          <div className="space-y-2 rounded-md border border-red-200 bg-red-50/50 p-3">
+            <Label htmlFor="pi-cancel-reason">Reason for cancelling this {target.documentType === "quotation" ? "quotation" : "PI"}</Label>
+            <Textarea id="pi-cancel-reason" rows={2} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="The vendor sees this reason" />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)} disabled={saving}>Keep it</Button>
+              <Button size="sm" className="bg-red-700 text-white hover:bg-red-800" onClick={handleCancelPi} disabled={saving}>Cancel {target.documentType === "quotation" ? "quotation" : "PI"}</Button>
+            </div>
+          </div>
+        )}
+
+        <DialogFooter className="gap-2">
+          {!cancelOpen && (
+            <Button variant="outline" className="border-red-200 text-red-700 hover:bg-red-50" onClick={() => setCancelOpen(true)} disabled={saving}>
+              Cancel {target.documentType === "quotation" ? "quotation" : "PI"}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+            Close
           </Button>
           <Button onClick={handleIssue} disabled={saving}>
             {saving ? (
