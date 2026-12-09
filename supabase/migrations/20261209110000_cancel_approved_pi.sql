@@ -33,41 +33,6 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-  FOR EACH ROW EXECUTE FUNCTION public.guard_pi_stage();
-
--- Existing PIs/Quotations take the stage they are in today, and their past
--- decisions are recorded so the history is complete.
-DO $$
-BEGIN
-  PERFORM set_config('app.unified_rpc', '1', true);
-  UPDATE public.vendor_invoices
-     SET pi_approval_stage = CASE
-           WHEN status = 'approved'::public.invoice_status OR pi_status = 'approved'::public.pi_quotation_status THEN 'approved'
-           WHEN status = 'rejected'::public.invoice_status OR pi_status = 'rejected'::public.pi_quotation_status THEN 'rejected'
-           WHEN pi_owner_approved_at IS NOT NULL THEN 'awaiting_accounts'
-           ELSE 'awaiting_owner'
-         END
-   WHERE doc_stage IN ('proforma_invoice', 'quotation')
-     AND pi_approval_stage IS NULL;
-
-  INSERT INTO public.pi_decisions (row_id, tenant_id, cycle, stage, decision, decided_by, decided_at, comment)
-  SELECT id, tenant_id, 1, 'owner', 'approved', pi_owner_approved_by, pi_owner_approved_at, NULL
-    FROM public.vendor_invoices
-   WHERE doc_stage IN ('proforma_invoice', 'quotation') AND pi_owner_approved_at IS NOT NULL
-  ON CONFLICT DO NOTHING;
-
-  INSERT INTO public.pi_decisions (row_id, tenant_id, cycle, stage, decision, decided_by, decided_at, comment)
-  SELECT id, tenant_id, 1,
-         CASE WHEN pi_owner_approved_at IS NOT NULL THEN 'accounts' ELSE 'owner' END,
-         CASE WHEN pi_approval_stage = 'approved' THEN 'approved' ELSE 'rejected' END,
-         pi_reviewed_by, pi_reviewed_at, pi_review_comments
-    FROM public.vendor_invoices
-   WHERE doc_stage IN ('proforma_invoice', 'quotation')
-     AND pi_approval_stage IN ('approved', 'rejected')
-     AND pi_reviewed_at IS NOT NULL
-  ON CONFLICT DO NOTHING;
-END;
-$$;
 
 CREATE OR REPLACE FUNCTION public.cancel_approved_pi(p_id UUID, p_comment TEXT)
 RETURNS VOID
